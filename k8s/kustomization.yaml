@@ -8,6 +8,7 @@ namespace: skirmshop
 resources:
   - https://github.com/pocharlies-org/k8s-shopify-framework-pocharlies.git//base?ref=deploy/prod
   - cronjobs.yaml
+  - dedupe-links-job.yaml
   - pdb.yaml
   - externalsecret.yaml
 
@@ -21,7 +22,7 @@ labels:
 images:
   - name: shopify-app
     newName: harbor.lan.e-dani.com/homelab/shopify-affiliate-app
-    newTag: k8s-20261228a
+    newTag: k8s-20261228b
 
 patches:
   - target: { kind: Deployment, name: app }
