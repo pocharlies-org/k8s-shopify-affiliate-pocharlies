@@ -1,0 +1,65 @@
+# SKIRM-898 C6, one-off and read-only: runs the functions behind
+# /portal/referrals and its CSV exports for the affected affiliate and prints
+# totals and row counts only. PostSync hook: not tracked by ArgoCD.
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: skirm898-c6
+  annotations:
+    argocd.argoproj.io/hook: PostSync
+    argocd.argoproj.io/hook-delete-policy: BeforeHookCreation
+spec:
+  backoffLimit: 0
+  activeDeadlineSeconds: 1200
+  ttlSecondsAfterFinished: 86400
+  template:
+    spec:
+      restartPolicy: Never
+      imagePullSecrets:
+        - name: harbor-pull
+      nodeSelector:
+        role: edge
+        kubernetes.io/arch: amd64
+      tolerations:
+        - { key: role, operator: Equal, value: edge, effect: NoSchedule }
+      containers:
+        - name: check
+          image: shopify-app
+          workingDir: /app
+          command: ["sh", "-c"]
+          args:
+            - |
+              cat > scripts/c6.ts <<'TS'
+              import { runWithShop } from "../app/lib/db.server";
+              import { listAffiliateLinks, summarizeAffiliateLinks } from "../app/services/portal/links.server";
+              import { buildExportCSV } from "../app/services/portal/export-csv.server";
+
+              const id = "cmob8if8q0000lzttvzroviok";
+              runWithShop("ymimst-yh.myshopify.com", async () => {
+                console.log("C6 summary", JSON.stringify(await summarizeAffiliateLinks(id, "all")));
+                const list = await listAffiliateLinks(id, { window: "all", filter: "all", sort: "clicks", page: 1, pageSize: 25 });
+                console.log("C6 list total", list.total, "rows", list.rows.length);
+                for (const view of ["referrals", "links"] as const) {
+                  const csv = await buildExportCSV(view, id, {});
+                  console.log("C6 csv", view, "data rows", csv.split("\r\n").length - 2);
+                }
+              }).then(() => process.exit(0), (err) => { console.error("C6 failed", err.message); process.exit(1); });
+              TS
+              exec ./node_modules/.bin/tsx scripts/c6.ts
+          envFrom:
+            - secretRef: { name: affiliate-secrets }
+          env:
+            - { name: NODE_ENV, value: "production" }
+            - { name: SHOPIFY_APP_URL, value: "https://affiliate.skirmshop.es" }
+            - name: DB_USER
+              valueFrom: { secretKeyRef: { name: shared-postgres-app, key: username } }
+            - name: DB_PASSWORD
+              valueFrom: { secretKeyRef: { name: shared-postgres-app, key: password } }
+            # default_transaction_read_only: the database itself rejects any write.
+            - { name: DATABASE_URL, value: "postgresql://$(DB_USER):$(DB_PASSWORD)@postgres-shared-rw.databases.svc.cluster.local:5432/affiliate?connection_limit=3&pool_timeout=15&connect_timeout=10&application_name=affiliate-c6&options=-c%20default_transaction_read_only%3Don" }
+            - name: SHARED_VALKEY_AFFILIATE_PASSWORD
+              valueFrom: { secretKeyRef: { name: affiliate-shared-valkey, key: password } }
+            - { name: REDIS_URL, value: "redis://affiliate:$(SHARED_VALKEY_AFFILIATE_PASSWORD)@shared-valkey-master.databases.svc.cluster.local:6379/0" }
+          resources:
+            requests: { cpu: 50m, memory: 256Mi }
+            limits: { memory: 1Gi }
