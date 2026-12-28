@@ -1,13 +1,10 @@
 # SKIRM-898 C6, one-off and read-only: runs the functions behind
 # /portal/referrals and its CSV exports for the affected affiliate and prints
-# totals and row counts only. PostSync hook: not tracked by ArgoCD.
+# totals and row counts only. Removed once read.
 apiVersion: batch/v1
 kind: Job
 metadata:
   name: skirm898-c6
-  annotations:
-    argocd.argoproj.io/hook: PostSync
-    argocd.argoproj.io/hook-delete-policy: BeforeHookCreation
 spec:
   backoffLimit: 0
   activeDeadlineSeconds: 1200
