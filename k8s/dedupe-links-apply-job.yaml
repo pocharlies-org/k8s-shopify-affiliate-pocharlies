@@ -1,0 +1,64 @@
+# SKIRM-898 one-off: applies the cleanup of duplicate product links and prints
+# the totals of the two affected affiliates before and after (C4, C6). The
+# script is idempotent. Removed from the repo once the cleanup is recorded.
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: dedupe-links-apply
+  labels:
+    app.kubernetes.io/component: cron
+spec:
+  backoffLimit: 0
+  activeDeadlineSeconds: 1200
+  ttlSecondsAfterFinished: 604800
+  template:
+    spec:
+      restartPolicy: Never
+      imagePullSecrets:
+        - name: harbor-pull
+      nodeSelector:
+        role: edge
+        kubernetes.io/arch: amd64
+      tolerations:
+        - { key: role, operator: Equal, value: edge, effect: NoSchedule }
+      containers:
+        - name: dedupe-links
+          image: shopify-app
+          workingDir: /app
+          command: ["sh", "-c"]
+          args:
+            - |
+              set -e
+              totals() {
+                node -e '
+                  const { PrismaClient } = require("@prisma/client");
+                  const db = new PrismaClient();
+                  db.$queryRawUnsafe(
+                    `SELECT l."affiliateId" AS affiliate, COUNT(DISTINCT l.id)::int AS links,
+                            COUNT(DISTINCT c.id)::int AS clicks, COUNT(DISTINCT co.id)::int AS conversions
+                     FROM "AffiliateLink" l
+                     LEFT JOIN "AffiliateClick" c ON c."affiliateLinkId" = l.id
+                     LEFT JOIN "Commission" co ON co."clickId" = c.id
+                     WHERE l."affiliateId" IN ($1, $2)
+                     GROUP BY 1 ORDER BY 1`,
+                    "cmob8if8q0000lzttvzroviok", "cmoa9rykq0004lzf2lqbhwh1q",
+                  ).then((rows) => console.log(process.argv[1], JSON.stringify(rows)))
+                    .finally(() => db.$disconnect());
+                ' "$1"
+              }
+              totals TOTALS-BEFORE
+              npm run dedupe-links -- --apply
+              totals TOTALS-AFTER
+          envFrom:
+            - secretRef: { name: affiliate-secrets }
+          env:
+            - { name: NODE_ENV, value: "production" }
+            - { name: ALLOW_PROD_DB, value: "1" }
+            - name: DB_USER
+              valueFrom: { secretKeyRef: { name: shared-postgres-app, key: username } }
+            - name: DB_PASSWORD
+              valueFrom: { secretKeyRef: { name: shared-postgres-app, key: password } }
+            - { name: DATABASE_URL, value: "postgresql://$(DB_USER):$(DB_PASSWORD)@postgres-shared-rw.databases.svc.cluster.local:5432/affiliate?connection_limit=3&pool_timeout=15&connect_timeout=10&application_name=affiliate-dedupe" }
+          resources:
+            requests: { cpu: 50m, memory: 192Mi }
+            limits: { memory: 768Mi }
