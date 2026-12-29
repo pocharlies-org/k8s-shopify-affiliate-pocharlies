@@ -26,3 +26,4 @@ Base del framework (puerto 3462 por parche) y `pdb.yaml` (PodDisruptionBudget).
 ## Decisiones y trampas
 - El README del repo dice «rama `deploy/prod`»; lo medido en ArgoCD es `main`.
 - Al ser la app de otra tienda, `SHOPIFY_APP_URL` y los dominios no son `skirmshop.e-dani.com/<prefijo>` como en el resto.
+- SKIRM-899: el contenedor arranca `node server.js` (no `remix-serve`): mismo Express + `@remix-run/express` más el contador de 5xx por ruta que sirve el `GET /metrics` de SKIRM-903. La imagen debe incluirlo (desde `k8s-20261229b`).
