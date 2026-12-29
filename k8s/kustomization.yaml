@@ -21,7 +21,7 @@ labels:
 images:
   - name: shopify-app
     newName: harbor.lan.e-dani.com/homelab/shopify-affiliate-app
-    newTag: k8s-20261229a
+    newTag: k8s-20261229b
 
 patches:
   - target: { kind: Deployment, name: app }
@@ -63,7 +63,10 @@ patches:
                       echo "[start] prisma migrate deploy failed (db unreachable?) attempt ${n}; retrying in 5s"
                       sleep 5
                     done
-                    exec ./node_modules/.bin/remix-serve ./build/server/index.js
+                    # SKIRM-899: server.js (Express + @remix-run/express + conteo 5xx por ruta
+                    # sobre el GET /metrics de SKIRM-903). Sustituye a remix-serve, que no expone
+                    # el contador por respuesta; la imagen k8s-20261229b lo incluye.
+                    exec node server.js
                 env:
                   - { name: PORT, value: "3462" }
                   # L1 fix: cap the V8 old-space below the cgroup memory limit so
